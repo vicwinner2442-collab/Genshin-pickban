@@ -258,7 +258,7 @@ export default function RoomLobbyPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(139,92,246,0.18),_transparent_30%),linear-gradient(to_bottom,_#09090f,_#111827,_#0b1020)] px-6 py-10 text-white">
+    <main className="min-h-screen px-6 py-10 text-white">
       <section className="mx-auto w-full max-w-7xl rounded-3xl border border-white/10 bg-white/5 p-6 shadow-xl backdrop-blur md:p-8">
         <p className="text-sm uppercase tracking-[0.22em] text-violet-200/80">Genshin Pickban</p>
         <h1 className="mt-3 text-3xl font-bold md:text-4xl">Кімната драфту</h1>

@@ -456,7 +456,7 @@ export default function ProfilePage({ profileId }: { profileId?: string }) {
   };
 
   return (
-    <main className="min-h-screen bg-[#040B25] px-6 py-10 text-white">
+    <main className="min-h-screen px-6 py-10 text-white">
       <div className="mx-auto max-w-7xl">
         <div className="flex justify-center">
           <PlayerSearch key={profileId ?? "my-profile"} />

@@ -138,7 +138,7 @@ export default function AuthPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(139,92,246,0.18),_transparent_30%),linear-gradient(to_bottom,_#09090f,_#111827,_#0b1020)] px-6 py-10 text-white">
+    <main className="min-h-screen px-6 py-10 text-white">
       <div className="mx-auto max-w-md rounded-3xl border border-white/10 bg-white/5 p-6 shadow-xl backdrop-blur">
         <p className="text-sm uppercase tracking-[0.24em] text-violet-200/80">
           Genshin Pickban

@@ -10,7 +10,7 @@ body {
   color: var(--foreground);
 }
 
-.home-page {
+.skirk-background {
   background-color: var(--background);
   background-image:
     linear-gradient(to bottom, transparent 0%, rgba(11, 16, 32, 0.12) 36%, rgba(11, 16, 32, 0.7) 74%, var(--background) 100%),
@@ -22,13 +22,13 @@ body {
 }
 
 @media (min-width: 1600px) {
-  .home-page {
+  .skirk-background {
     background-size: 100% 47.62vw, 100% 47.62vw, 100% auto;
   }
 }
 
 @media (max-width: 767px) {
-  .home-page {
+  .skirk-background {
     background-image:
       linear-gradient(to bottom, rgba(11, 16, 32, 0.2), rgba(11, 16, 32, 0.55) 45%, var(--background) 100%),
       linear-gradient(to right, rgba(11, 16, 32, 0.85), rgba(11, 16, 32, 0.4)),

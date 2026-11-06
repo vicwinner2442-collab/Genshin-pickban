@@ -32,7 +32,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="uk" className={rubik.className}>
-      <body>{children}</body>
+      <body className="skirk-background">{children}</body>
     </html>
   );
 }
