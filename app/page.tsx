@@ -65,14 +65,14 @@ export default function Home() {
   };
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(50%_55%_at_92%_18%,rgba(129,95,255,0.32)_0%,rgba(84,39,199,0.16)_42%,transparent_74%),radial-gradient(85%_65%_at_15%_0%,#0f5f7e_0%,#061b45_45%,#040a24_100%),radial-gradient(70%_45%_at_50%_105%,rgba(255,78,158,0.55)_0%,rgba(176,39,117,0.35)_35%,transparent_72%)] text-white">
-      <section className="mx-auto flex w-full max-w-screen-xl flex-col items-center justify-start px-4 pt-10 pb-12 text-center sm:px-6 md:px-8 md:pt-16">
+    <main className="home-page min-h-screen text-white">
+      <section className="mx-auto flex w-full max-w-screen-2xl flex-col items-start justify-start px-4 pt-10 pb-16 text-left sm:px-6 md:px-8 md:pt-16 md:pb-24">
         <PlayerSearch />
-        <h1 className="max-w-4xl text-4xl font-bold leading-tight md:text-6xl">
+        <h1 className="max-w-xl text-4xl font-bold leading-tight md:text-6xl">
           Драфтилка для батлів
         </h1>
 
-        <p className="mt-6 max-w-2xl text-base text-white/70 md:text-lg">
+        <p className="mt-6 max-w-lg text-base text-white/70 md:text-lg">
           Обирайте персонажів, яких маєте, зберігайте, створюйте кімнатку і нумо батлитись!
         </p>
 

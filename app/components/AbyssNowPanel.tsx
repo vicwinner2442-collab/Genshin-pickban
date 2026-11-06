@@ -1,4 +1,4 @@
-import { ABYSS_NOW } from "../../lib/abyss-now";
+import { ABYSS_NOW, type AbyssHalf } from "../../lib/abyss-now";
 import { ViewportTooltip } from "./ViewportTooltip";
 
 type AbyssNowPanelProps = {
@@ -10,108 +10,89 @@ type AbyssNowPanelProps = {
 export function AbyssNowPanel({ className = "", defaultOpen = true, collapsible = false }: AbyssNowPanelProps) {
   const content = (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {!collapsible && (
+        <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+          <h2 className="text-2xl font-bold tracking-tight md:text-3xl">{ABYSS_NOW.title}</h2>
+          <p className="text-xs text-white/50 sm:text-sm">{ABYSS_NOW.floor} · {ABYSS_NOW.cycle}</p>
+        </header>
+      )}
+
+      <div className="mt-5 grid gap-4 md:grid-cols-2 md:gap-8">
         <div>
-          <h2 className="text-2xl font-bold md:text-3xl">{ABYSS_NOW.title}</h2>
-          <p className="mt-1 text-sm text-white/60">
-            {ABYSS_NOW.floor} · {ABYSS_NOW.cycle}
-          </p>
+          <p className="text-xs font-medium text-violet-200/80">Посилення · Перша половина</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-white/60">{ABYSS_NOW.stageEffects.firstHalf}</p>
         </div>
-        <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/80">
-          {ABYSS_NOW.moonBlessingTitle}
-        </div>
-      </div>
-
-      <p className="mt-4 rounded-2xl border border-white/10 bg-black/15 p-4 text-sm text-white/75">{ABYSS_NOW.moonBlessingText}</p>
-
-      <div className="mt-4 rounded-2xl border border-white/10 bg-black/10 p-3">
-        <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-100/80">Ефекти безодні</p>
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="rounded-xl border border-white/10 bg-slate-900/35 p-3">
-            <p className="text-sm font-semibold">Перша половина</p>
-            <p className="mt-1 text-sm text-white/75">{ABYSS_NOW.stageEffects.firstHalf}</p>
-          </div>
-          <div className="rounded-xl border border-white/10 bg-slate-900/35 p-3">
-            <p className="text-sm font-semibold">Друга половина</p>
-            <p className="mt-1 text-sm text-white/75">{ABYSS_NOW.stageEffects.secondHalf}</p>
-          </div>
+        <div>
+          <p className="text-xs font-medium text-violet-200/80">Посилення · Друга половина</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-white/60">{ABYSS_NOW.stageEffects.secondHalf}</p>
         </div>
       </div>
 
-      <div className="mt-5 space-y-4">
-        <AbyssHalfGrid title="Перша половина" half="firstHalf" />
-        <AbyssHalfGrid title="Друга половина" half="secondHalf" />
-      </div>
-    </>
-  );
-
-  if (collapsible) {
-    return (
-      <details className={`rounded-3xl border border-white/10 bg-slate-900/45 p-5 shadow-xl backdrop-blur md:p-6 ${className}`} open={defaultOpen}>
-        <summary className="cursor-pointer list-none text-lg font-semibold text-white md:text-xl">
-          {ABYSS_NOW.title} · {ABYSS_NOW.floor}
-          <span className="ml-2 text-sm font-normal text-white/55">{ABYSS_NOW.cycle}</span>
-        </summary>
-        <div className="mt-5">{content}</div>
-      </details>
-    );
-  }
-
-  return <div className={`rounded-3xl border border-white/10 bg-slate-900/45 p-6 shadow-xl backdrop-blur md:p-8 ${className}`}>{content}</div>;
-}
-
-function AbyssHalfGrid({ title, half }: { title: string; half: "firstHalf" | "secondHalf" }) {
-  return (
-    <div className="p-0">
-      <p className="text-lg font-semibold text-white md:text-xl">{title}</p>
-      <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="mt-6 grid divide-y divide-white/10 border-t border-white/10 md:grid-cols-3 md:divide-x md:divide-y-0">
         {ABYSS_NOW.chambers.map((chamber) => (
-          <article key={`${chamber.id}-${half}`} className="rounded-2xl border border-white/10 bg-slate-900/35 p-4">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <p className="text-sm font-normal">Зала {chamber.id}</p>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {chamber[half].enemies.map((enemy) => (
-                <ViewportTooltip
-                  key={`${chamber.id}-${half}-${enemy.name}`}
-                  content={(
-                    <>
-                      <p className="text-xs font-semibold">{enemy.name}</p>
-                      <p className="mt-1 text-[11px] text-white/70">
-                        Lv. {enemy.level} · HP: {enemy.hp}
-                        {enemy.count ? ` · Кількість: ${enemy.count}` : ""}
-                      </p>
-                      <p className="mt-2 text-[11px] font-semibold text-cyan-100/85">{enemy.hoverTitle}</p>
-                      <p className="mt-1 text-xs leading-6 text-white/75">{enemy.hoverDescription}</p>
-                    </>
-                  )}
-                >
-                  <div className="relative flex h-[170px] w-full min-w-0 flex-col items-center rounded-2xl border border-white/15 bg-slate-900/55 p-3 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-                    {enemy.count ? (
-                      <span className="absolute right-2 top-2 rounded-full border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-white/80">
-                        x{enemy.count}
-                      </span>
-                    ) : null}
-                    <div className="mx-auto h-14 w-14 overflow-hidden rounded-xl border border-white/10 bg-white/10">
-                      <img src={enemy.icon} alt={enemy.name} className="h-full w-full object-cover" />
-                    </div>
-                    <p
-                      className="mt-2 h-8 max-w-full overflow-hidden text-xs font-semibold leading-tight"
-                      style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 }}
-                    >
-                      {enemy.name}
-                    </p>
-                    <p className="mt-1 text-[0.68rem] text-white/80">Lv.{enemy.level}</p>
-                    <div className="mt-1 flex max-w-full flex-wrap items-center justify-center gap-2 text-xs text-white/70">
-                      <span>HP {enemy.hp}</span>
-                    </div>
-                  </div>
-                </ViewportTooltip>
-              ))}
+          <article key={chamber.id} className="min-w-0 py-5 md:px-5 md:first:pl-0 md:last:pr-0 lg:px-7">
+            <h3 className="mb-5 text-base font-semibold text-white/90">Зала {chamber.id}</h3>
+            <div className="grid gap-6">
+              <AbyssHalfList half={chamber.firstHalf} first />
+              <AbyssHalfList half={chamber.secondHalf} />
             </div>
           </article>
         ))}
       </div>
-    </div>
+    </>
+  );
+
+  const panelClassName = `rounded-3xl border border-white/10 bg-slate-950/35 p-5 backdrop-blur-sm md:p-8 ${className}`;
+
+  if (collapsible) {
+    return (
+      <details className={`group/abyss ${panelClassName}`} open={defaultOpen}>
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-2 rounded-md focus-visible:outline-2 focus-visible:outline-violet-300 [&::-webkit-details-marker]:hidden">
+          <span className="text-lg font-semibold md:text-xl">{ABYSS_NOW.title}</span>
+          <span className="text-xs text-white/50 sm:text-sm">{ABYSS_NOW.floor} · {ABYSS_NOW.cycle}</span>
+          <svg aria-hidden="true" className="ml-auto shrink-0 text-white/50 transition-transform group-open/abyss:rotate-180" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m6 9 6 6 6-6" /></svg>
+        </summary>
+        {content}
+      </details>
+    );
+  }
+
+  return <section aria-label={ABYSS_NOW.title} className={panelClassName}>{content}</section>;
+}
+
+function AbyssHalfList({ half, first = false }: { half: AbyssHalf; first?: boolean }) {
+  return (
+    <section className={first ? "md:min-h-[148px]" : ""}>
+      <h4 className="mb-3 text-xs font-medium text-white/45">{half.label}</h4>
+      <div className="space-y-2">
+        {half.enemies.map((enemy) => (
+          <ViewportTooltip
+            key={enemy.name}
+            content={(
+              <>
+                <p className="text-xs font-semibold">{enemy.name}</p>
+                <p className="mt-1 text-[11px] text-white/70">
+                  Lv. {enemy.level} · HP: {enemy.hp}
+                  {enemy.count ? ` · Кількість: ${enemy.count}` : ""}
+                </p>
+                <p className="mt-2 text-[11px] font-semibold text-cyan-100/85">{enemy.hoverTitle}</p>
+                <p className="mt-1 text-xs leading-6 text-white/75">{enemy.hoverDescription}</p>
+              </>
+            )}
+          >
+            <div className="flex min-h-[76px] items-center gap-3 rounded-xl py-2 transition hover:bg-white/[0.035]">
+              <div className="relative h-12 w-12 shrink-0 rounded-xl bg-white/5">
+                <img src={enemy.icon} alt="" loading="lazy" width={48} height={48} className="h-full w-full rounded-xl object-cover" />
+                {enemy.count ? <span className="absolute -bottom-1 -right-1 rounded bg-slate-800 px-1 text-[10px] text-white/80">×{enemy.count}</span> : null}
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-medium leading-snug text-white/90">{enemy.name}</p>
+                <p className="mt-1 text-xs leading-relaxed text-white/45">Lv. {enemy.level} <span className="mx-1 text-white/20">·</span> HP {enemy.hp}</p>
+              </div>
+            </div>
+          </ViewportTooltip>
+        ))}
+      </div>
+    </section>
   );
 }
