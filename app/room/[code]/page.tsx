@@ -1747,7 +1747,7 @@ export default function RoomPage() {
         )}
         <h3 className="mt-3 text-[11px] uppercase tracking-[0.12em] text-white/55">Піки</h3>
         {renderPickSlots(0, firstHalfSlotCount)}
-        <h3 className="mt-3 text-[11px] uppercase tracking-[0.12em] text-white/55">Бан після піку №{MID_DRAFT_BAN_AFTER_PICK}</h3>
+        <h3 className="mt-3 text-[11px] uppercase tracking-[0.12em] text-white/55">Бан після піку</h3>
         <div className="my-1 flex justify-center">
           {renderSlot(
             midDraftBanSlot?.selection,
