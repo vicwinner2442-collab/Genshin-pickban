@@ -1441,27 +1441,21 @@ export default function RoomPage() {
     highlightActive = false
   ) => {
     const isImmunity = type === "absolute_immunity" || type === "ordinary_immunity";
-    const slotHeightClass = isImmunity
-      ? "h-[74px] sm:h-20"
-      : compact ? "h-[84px] sm:h-[102px]" : "h-[104px] sm:h-[124px]";
-    const slotWidthClass = isImmunity
-      ? "w-16 sm:w-[68px]"
-      : compact ? "w-[74px] sm:w-[96px]" : "w-[82px] sm:w-[122px]";
-    const selectedImageHeightClass = isImmunity
-      ? "h-[44px] sm:h-[50px]"
-      : compact ? "h-[48px] sm:h-[62px]" : "h-[62px] sm:h-[82px]";
-    const selectedFooterClass = isImmunity ? "h-[30px] text-[9px]" : compact ? "h-9 text-[9px]" : "h-10 text-[10px]";
+    const slotHeightClass = compact ? "h-[84px] sm:h-[102px]" : "h-[104px] sm:h-[124px]";
+    const slotWidthClass = compact ? "w-[74px] sm:w-[96px]" : "w-[82px] sm:w-[122px]";
+    const selectedImageHeightClass = compact ? "h-[48px] sm:h-[62px]" : "h-[62px] sm:h-[82px]";
+    const selectedFooterClass = compact ? "h-9 text-[9px]" : "h-10 text-[10px]";
 
     if (!selection) {
       const emptySlotTone =
         type === "absolute_immunity"
           ? highlightActive
             ? "border-yellow-200/90 bg-yellow-400/25 text-yellow-50 ring-1 ring-yellow-200/60"
-            : "border-dashed border-yellow-300/40 bg-yellow-400/10 text-yellow-100"
+            : "border-yellow-300/35 bg-yellow-500/12 text-yellow-100"
         : type === "ordinary_immunity"
           ? highlightActive
             ? "border-cyan-200/90 bg-cyan-400/25 text-cyan-50 ring-1 ring-cyan-200/60"
-            : "border-dashed border-cyan-300/40 bg-cyan-400/10 text-cyan-100"
+            : "border-cyan-300/35 bg-cyan-500/12 text-cyan-100"
         : highlightActive
           ? "border-emerald-200/90 bg-emerald-400/18 text-emerald-50 shadow-[0_0_0_1px_rgba(110,231,183,0.6),0_0_24px_rgba(16,185,129,0.26)]"
         : type === "ban"
@@ -1469,7 +1463,7 @@ export default function RoomPage() {
           : "border-white/10 bg-black/20 text-white/75";
       return (
         <div
-          className={`flex ${slotWidthClass} ${slotHeightClass} items-center justify-center rounded-xl border px-2 text-center ${isImmunity ? "text-[10px]" : "text-xs"} ${emptySlotTone}`}
+          className={`flex ${slotWidthClass} ${slotHeightClass} items-center justify-center rounded-xl border px-1 text-center text-[11px] leading-tight sm:text-xs ${emptySlotTone}`}
         >
           <span className="opacity-90">{fallbackLabel}</span>
         </div>
@@ -1630,23 +1624,16 @@ export default function RoomPage() {
       .filter(({ selection }) => (selection.actor_user_id === hostPlayer?.user_id) === (role === "host"));
     const isActive = phase === type && !waitingForReady && turnRole === role;
 
-    return (
-      <div className="max-w-full">
-        <h3 className="text-[11px] uppercase tracking-[0.12em] text-white/55">
-          {isAbsolute ? "Абсолютні імуни" : "Звичайні імуни"}
-        </h3>
-        <div className="mt-1 flex flex-wrap gap-1">
-          {Array.from({ length: Math.max(limit, slots.length) }, (_, slotIndex) => {
-            const item = slots[slotIndex];
-            return (
-              <div key={slotIndex}>
-                {renderSlot(item?.selection, "Вільно", type, item?.index ?? -1, true, undefined, isActive && slotIndex === slots.length)}
-              </div>
-            );
-          })}
+    const label = isAbsolute ? "Абсолютний імун" : "Звичайний імун";
+
+    return Array.from({ length: Math.max(limit, slots.length) }, (_, slotIndex) => {
+      const item = slots[slotIndex];
+      return (
+        <div key={`${type}-${slotIndex}`}>
+          {renderSlot(item?.selection, label, type, item?.index ?? -1, true, undefined, isActive && slotIndex === slots.length)}
         </div>
-      </div>
-    );
+      );
+    });
   };
 
   const renderDualSelectionQuarter = (
@@ -1671,22 +1658,21 @@ export default function RoomPage() {
     return (
       <section aria-labelledby={`draft-${keyPrefix}-heading`} className="min-w-0 rounded-xl border border-white/10 bg-black/25 p-3">
         <h2 id={`draft-${keyPrefix}-heading`} className="text-sm font-semibold text-white/85">{title}</h2>
-        <div className="mt-2 flex flex-wrap items-start gap-x-4 gap-y-2">
+        <h3 className="mt-2 text-[11px] uppercase tracking-[0.12em] text-white/55">Імуни</h3>
+        <div className="mt-1 flex flex-wrap justify-center gap-1">
           {renderImmunitySlots("absolute_immunity", keyPrefix)}
           {ordinaryImmunityCount > 0 && renderImmunitySlots("ordinary_immunity", keyPrefix)}
-          <div className="max-w-full">
-            <h3 className="text-[11px] uppercase tracking-[0.12em] text-white/55">Бани</h3>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {Array.from({ length: banSlotCount }, (_, slotIndex) => {
-                const item = banSlots[slotIndex];
-                return (
-                  <div key={`${keyPrefix}-ban-${slotIndex}`}>
-                    {renderSlot(item?.selection, `BAN ${slotIndex + 1}`, "ban", item?.index ?? -1, true, undefined, slotIndex === activeBanSlotIndex)}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+        </div>
+        <h3 className="mt-3 text-[11px] uppercase tracking-[0.12em] text-white/55">Бани</h3>
+        <div className="mt-1 flex flex-wrap justify-center gap-1">
+          {Array.from({ length: banSlotCount }, (_, slotIndex) => {
+            const item = banSlots[slotIndex];
+            return (
+              <div key={`${keyPrefix}-ban-${slotIndex}`}>
+                {renderSlot(item?.selection, `BAN ${slotIndex + 1}`, "ban", item?.index ?? -1, true, undefined, slotIndex === activeBanSlotIndex)}
+              </div>
+            );
+          })}
         </div>
         <h3 className="mt-3 text-[11px] uppercase tracking-[0.12em] text-white/55">Піки</h3>
         <div className="mt-1 overflow-x-auto">
