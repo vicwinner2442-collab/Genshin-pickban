@@ -1438,14 +1438,19 @@ export default function RoomPage() {
     index: number,
     compact = false,
     pickOrderNumber?: number,
-    isAbsoluteImmunePick = false,
     highlightActive = false
   ) => {
-    const slotSizeClass = compact ? "h-[84px] w-[74px] sm:h-[102px] sm:w-[96px]" : "h-[104px] w-[82px] sm:h-[124px] sm:w-[122px]";
-    const imageHeightClass = compact ? "h-[58px] sm:h-[76px]" : "h-[72px] sm:h-24";
-    const selectedImageHeightClass = compact ? "h-[48px] sm:h-[62px]" : "h-[62px] sm:h-[82px]";
-    const selectedFooterClass = compact ? "h-9 text-[9px]" : "h-10 text-[10px]";
-    const slotWidthClass = compact ? "w-[74px] sm:w-[96px]" : "w-[82px] sm:w-[122px]";
+    const isImmunity = type === "absolute_immunity" || type === "ordinary_immunity";
+    const slotHeightClass = isImmunity
+      ? "h-[74px] sm:h-20"
+      : compact ? "h-[84px] sm:h-[102px]" : "h-[104px] sm:h-[124px]";
+    const slotWidthClass = isImmunity
+      ? "w-16 sm:w-[68px]"
+      : compact ? "w-[74px] sm:w-[96px]" : "w-[82px] sm:w-[122px]";
+    const selectedImageHeightClass = isImmunity
+      ? "h-[44px] sm:h-[50px]"
+      : compact ? "h-[48px] sm:h-[62px]" : "h-[62px] sm:h-[82px]";
+    const selectedFooterClass = isImmunity ? "h-[30px] text-[9px]" : compact ? "h-9 text-[9px]" : "h-10 text-[10px]";
 
     if (!selection) {
       const emptySlotTone =
@@ -1453,6 +1458,10 @@ export default function RoomPage() {
           ? highlightActive
             ? "border-yellow-200/90 bg-yellow-400/25 text-yellow-50 ring-1 ring-yellow-200/60"
             : "border-dashed border-yellow-300/40 bg-yellow-400/10 text-yellow-100"
+        : type === "ordinary_immunity"
+          ? highlightActive
+            ? "border-cyan-200/90 bg-cyan-400/25 text-cyan-50 ring-1 ring-cyan-200/60"
+            : "border-dashed border-cyan-300/40 bg-cyan-400/10 text-cyan-100"
         : highlightActive
           ? "border-emerald-200/90 bg-emerald-400/18 text-emerald-50 shadow-[0_0_0_1px_rgba(110,231,183,0.6),0_0_24px_rgba(16,185,129,0.26)]"
         : type === "ban"
@@ -1460,30 +1469,29 @@ export default function RoomPage() {
           : "border-white/10 bg-black/20 text-white/75";
       return (
         <div
-          className={`flex ${slotSizeClass} items-center justify-center rounded-xl border px-2 py-3 text-center text-xs ${emptySlotTone}`}
+          className={`flex ${slotWidthClass} ${slotHeightClass} items-center justify-center rounded-xl border px-2 text-center ${isImmunity ? "text-[10px]" : "text-xs"} ${emptySlotTone}`}
         >
           <span className="opacity-90">{fallbackLabel}</span>
         </div>
       );
     }
 
-    const actorName = getSelectionActorName(selection);
-
     return (
       <button
         type="button"
+        title={isImmunity ? selection.character_name : undefined}
         onClick={() => void removeSelectionAt(type, index)}
         className={`group ${slotWidthClass} overflow-hidden rounded-xl border text-center text-xs transition ${
           highlightActive
             ? "border-emerald-200/90 bg-emerald-400/22 text-emerald-50 shadow-[0_0_0_1px_rgba(110,231,183,0.6),0_0_24px_rgba(16,185,129,0.26)] hover:bg-emerald-400/30"
           : type === "ban"
             ? "border-red-200/45 bg-red-500/20 text-red-50 hover:bg-red-500/30"
-            : type === "absolute_immunity" || isAbsoluteImmunePick
+            : type === "absolute_immunity"
             ? "border-yellow-200/75 bg-yellow-400/25 text-yellow-50 hover:bg-yellow-400/40"
             : "border-cyan-200/45 bg-cyan-500/22 text-cyan-50 hover:bg-cyan-500/32"
         }`}
       >
-        <div className={`flex ${slotSizeClass} flex-col`}>
+        <div className={`flex ${slotHeightClass} flex-col`}>
           <div className={`${selectedImageHeightClass} w-full overflow-hidden`}>
             {selection.image_path ? (
               <Image
@@ -1503,7 +1511,7 @@ export default function RoomPage() {
           >
             <span>{pickOrderNumber ? `#${pickOrderNumber} · ` : ""}C{selection.constellation} · L{selection.level}</span>
             <span className="mt-0.5 max-w-full truncate text-[8px] font-medium tracking-normal text-white/70 sm:text-[9px]">
-              Обрав(-ла): {actorName}
+              {isImmunity ? selection.character_name : `Обрав(-ла): ${getSelectionActorName(selection)}`}
             </span>
           </div>
         </div>
@@ -1613,54 +1621,31 @@ export default function RoomPage() {
     );
   };
 
-  const renderImmunities = (type: ImmunityPhase) => {
+  const renderImmunitySlots = (type: ImmunityPhase, role: TurnRole) => {
     const isAbsolute = type === "absolute_immunity";
     const selections = isAbsolute ? draft.immunities : draft.ordinary_immunities;
     const limit = isAbsolute ? absoluteImmunityCount : ordinaryImmunityCount;
+    const slots = selections
+      .map((selection, index) => ({ selection, index }))
+      .filter(({ selection }) => (selection.actor_user_id === hostPlayer?.user_id) === (role === "host"));
+    const isActive = phase === type && !waitingForReady && turnRole === role;
 
     return (
-      <section
-        aria-labelledby={`${type}-heading`}
-        className={`mb-3 rounded-xl border p-3 sm:p-4 ${isAbsolute ? "border-yellow-300/40 bg-yellow-400/10" : "border-white/10 bg-white/5"}`}
-      >
-        <h2 id={`${type}-heading`} className={`text-sm font-semibold ${isAbsolute ? "text-yellow-100" : "text-white/90"}`}>
+      <div className="max-w-full">
+        <h3 className="text-[11px] uppercase tracking-[0.12em] text-white/55">
           {isAbsolute ? "Абсолютні імуни" : "Звичайні імуни"}
-        </h2>
-        <p className={`mt-1 text-xs ${isAbsolute ? "text-yellow-100/75" : "text-white/65"}`}>
-          {isAbsolute
-            ? "Можуть пікнути обидва гравці. Захищені від бану."
-            : "Може пікнути гравець, який обрав імун. Захищені від бану."}
-        </p>
-        <div className={`mt-3 grid gap-2 ${limit > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2"}`}>
-          {([
-            { role: "host", player: hostPlayer, fallbackName: "Гравець 1" },
-            { role: "guest", player: guestPlayer, fallbackName: "Гравець 2" },
-          ] as const).map(({ role, player, fallbackName }) => {
-            const slots = selections
-              .map((selection, index) => ({ selection, index }))
-              .filter(({ selection }) => (selection.actor_user_id === hostPlayer?.user_id) === (role === "host"));
-            const isActive = phase === type && !waitingForReady && turnRole === role;
-
+        </h3>
+        <div className="mt-1 flex flex-wrap gap-1">
+          {Array.from({ length: Math.max(limit, slots.length) }, (_, slotIndex) => {
+            const item = slots[slotIndex];
             return (
-              <div key={role} className="min-w-0 rounded-lg bg-black/20 px-2 py-2.5 text-center">
-                <p className={`mb-2 break-words text-xs font-medium ${isAbsolute ? "text-yellow-100" : "text-white/85"}`}>
-                  {getDisplayName(player) || fallbackName}
-                </p>
-                <div className="flex flex-wrap justify-center gap-1">
-                  {Array.from({ length: Math.max(limit, slots.length) }, (_, slotIndex) => {
-                    const item = slots[slotIndex];
-                    return (
-                      <div key={slotIndex}>
-                        {renderSlot(item?.selection, "Ще не обрано", type, item?.index ?? -1, true, undefined, false, isActive && slotIndex === slots.length)}
-                      </div>
-                    );
-                  })}
-                </div>
+              <div key={slotIndex}>
+                {renderSlot(item?.selection, "Вільно", type, item?.index ?? -1, true, undefined, isActive && slotIndex === slots.length)}
               </div>
             );
           })}
         </div>
-      </section>
+      </div>
     );
   };
 
@@ -1684,26 +1669,31 @@ export default function RoomPage() {
     const activePickEnd = activePickStart >= 0 ? activePickStart + Math.max(dualPickStepRemaining, 1) : -1;
 
     return (
-      <div className="rounded-xl border border-white/10 bg-black/25 p-3">
-        <p className="text-sm font-semibold text-white/85">{title}</p>
-        <p className="mt-2 text-[11px] uppercase tracking-[0.12em] text-white/55">Бани</p>
-        <div className="mt-1 flex flex-wrap justify-center gap-1">
-          {Array.from({ length: banSlotCount }, (_, slotIndex) => {
-            const item = banSlots[slotIndex];
-            return (
-              <div key={`${keyPrefix}-ban-${slotIndex}`}>
-                {renderSlot(item?.selection, `BAN ${slotIndex + 1}`, "ban", item?.index ?? -1, true, undefined, false, slotIndex === activeBanSlotIndex)}
-              </div>
-            );
-          })}
+      <section aria-labelledby={`draft-${keyPrefix}-heading`} className="min-w-0 rounded-xl border border-white/10 bg-black/25 p-3">
+        <h2 id={`draft-${keyPrefix}-heading`} className="text-sm font-semibold text-white/85">{title}</h2>
+        <div className="mt-2 flex flex-wrap items-start gap-x-4 gap-y-2">
+          {renderImmunitySlots("absolute_immunity", keyPrefix)}
+          {ordinaryImmunityCount > 0 && renderImmunitySlots("ordinary_immunity", keyPrefix)}
+          <div className="max-w-full">
+            <h3 className="text-[11px] uppercase tracking-[0.12em] text-white/55">Бани</h3>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {Array.from({ length: banSlotCount }, (_, slotIndex) => {
+                const item = banSlots[slotIndex];
+                return (
+                  <div key={`${keyPrefix}-ban-${slotIndex}`}>
+                    {renderSlot(item?.selection, `BAN ${slotIndex + 1}`, "ban", item?.index ?? -1, true, undefined, slotIndex === activeBanSlotIndex)}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
-        <p className="mt-3 text-[11px] uppercase tracking-[0.12em] text-white/55">Піки</p>
+        <h3 className="mt-3 text-[11px] uppercase tracking-[0.12em] text-white/55">Піки</h3>
         <div className="mt-1 overflow-x-auto">
           <div className="mx-auto grid w-max grid-cols-2 gap-1 sm:grid-cols-4">
             {Array.from({ length: pickSlotCount }, (_, slotIndex) => {
               const item = pickSlots[slotIndex];
               const pickOrderNumber = pickOrderNumbers[slotIndex];
-              const isAbsoluteImmunePick = !!item && absoluteImmunitySlugs.has(item.selection.character_slug);
               return (
                 <div key={`${keyPrefix}-pick-${slotIndex}`}>
                   {renderSlot(
@@ -1713,7 +1703,6 @@ export default function RoomPage() {
                     item?.index ?? -1,
                     true,
                     pickOrderNumber,
-                    isAbsoluteImmunePick,
                     slotIndex >= activePickStart && slotIndex < activePickEnd
                   )}
                 </div>
@@ -1721,7 +1710,7 @@ export default function RoomPage() {
             })}
           </div>
         </div>
-      </div>
+      </section>
     );
   };
 
@@ -1784,7 +1773,7 @@ export default function RoomPage() {
             <div role="tablist" aria-label="Розділи драфту" className="mt-3 grid grid-cols-2 gap-2">
               {([
                 { value: "characters", label: "Персонажі" },
-                { value: "selections", label: "Піки й бани" },
+                { value: "selections", label: draftMode === "dual_roster" ? "Драфт" : "Піки й бани" },
               ] as const).map((tab) => (
                 <button
                   key={tab.value}
@@ -1897,8 +1886,6 @@ export default function RoomPage() {
             >
               {draftMode === "dual_roster" ? (
                 <div className="relative p-1 md:p-2">
-                  {renderImmunities("absolute_immunity")}
-                  {ordinaryImmunityCount > 0 && renderImmunities("ordinary_immunity")}
                   <div className="relative grid gap-2 lg:grid-cols-2">
                     <div id="draft-selections-panel" role="tabpanel" aria-labelledby="draft-selections-tab" className={mobileDraftView === "selections" ? "contents" : "hidden xl:contents"}>
                     {renderDualSelectionQuarter(
@@ -1975,7 +1962,6 @@ export default function RoomPage() {
                               index,
                               false,
                               undefined,
-                              false,
                               phase === "ban" && !waitingForReady && index === draft.bans.length
                             )}
                           </div>
@@ -2000,7 +1986,6 @@ export default function RoomPage() {
                                     index,
                                     false,
                                     undefined,
-                                    false,
                                     index >= activePickStart && index < activePickEnd
                                   )}
                                 </div>
