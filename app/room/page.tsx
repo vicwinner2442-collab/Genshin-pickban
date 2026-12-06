@@ -65,6 +65,8 @@ export default function RoomLobbyPage() {
   const [loadingJoin, setLoadingJoin] = useState(false);
   const [message, setMessage] = useState("");
   const [banCount, setBanCount] = useState(2);
+  const [ordinaryImmunityCount, setOrdinaryImmunityCount] = useState(2);
+  const [absoluteImmunityCount, setAbsoluteImmunityCount] = useState(1);
   const [turnTimerSeconds, setTurnTimerSeconds] = useState<number>(120);
   const [draftMode, setDraftMode] = useState<DraftMode>("single_roster");
 
@@ -137,6 +139,10 @@ export default function RoomLobbyPage() {
           turn_started_at: null,
           ready_user_ids: [],
           first_turn_user_id: null,
+          immunity_limits: draftMode === "dual_roster"
+            ? { ordinary: ordinaryImmunityCount, absolute: absoluteImmunityCount }
+            : null,
+          ordinary_immunities: [],
           immunities: [],
           bans: [],
           picks: [],
@@ -331,9 +337,30 @@ export default function RoomLobbyPage() {
             </label>
 
             {draftMode === "dual_roster" && (
-              <div className="rounded-xl border border-yellow-300/40 bg-yellow-400/10 p-3 xl:col-span-1">
-                <span className="text-xs text-yellow-100">Абсолютні імуни</span>
-                <p className="mt-2 rounded-lg border border-yellow-300/25 bg-yellow-400/10 px-3 py-2 text-yellow-50">1 на гравця</p>
+              <div role="group" aria-labelledby="immunity-settings-label" className="rounded-xl border border-white/10 bg-white/5 p-3 xl:col-span-1">
+                <span id="immunity-settings-label" className="text-xs text-white/65">Імуни</span>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="Звичайні імуни на гравця"
+                    value={ordinaryImmunityCount}
+                    onChange={(event) => setOrdinaryImmunityCount(Number(event.target.value))}
+                    className="w-full min-w-0 rounded-lg border border-white/10 bg-white/10 px-2 py-2 text-white outline-none"
+                  >
+                    {[1, 2, 3].map((value) => (
+                      <option key={value} value={value} className="bg-slate-900 text-white">{value} зв.</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Абсолютні імуни на гравця"
+                    value={absoluteImmunityCount}
+                    onChange={(event) => setAbsoluteImmunityCount(Number(event.target.value))}
+                    className="w-full min-w-0 rounded-lg border border-white/10 bg-white/10 px-2 py-2 text-white outline-none"
+                  >
+                    {[1, 2].map((value) => (
+                      <option key={value} value={value} className="bg-slate-900 text-white">{value} абс.</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             )}
           </div>

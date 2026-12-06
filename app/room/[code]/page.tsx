@@ -12,7 +12,9 @@ import { supabase } from "../../../lib/supabase";
 
 type DraftMode = "single_roster" | "dual_roster";
 type TurnRole = "host" | "guest";
-type DraftPhase = "immunity" | "ban" | "pick" | "done";
+type ImmunityPhase = "absolute_immunity" | "ordinary_immunity";
+type DraftPhase = ImmunityPhase | "ban" | "pick" | "done";
+type SelectionType = Exclude<DraftPhase, "done">;
 // Each set of eight uses 1–2–2–2–1; the second set starts with the other player.
 const DUAL_ROSTER_PICK_STEP_COUNTS = [1, 2, 2, 2, 1, 1, 2, 2, 2, 1] as const;
 const SINGLE_ROSTER_PICK_TURNS: TurnRole[] = ["guest", "host", "host", "guest", "guest", "host", "host", "guest"];
@@ -99,6 +101,8 @@ type DraftState = {
   turn_started_at: string | null;
   ready_user_ids: string[];
   first_turn_user_id: string | null;
+  immunity_limits: { ordinary: number; absolute: number } | null;
+  ordinary_immunities: DraftSelection[];
   immunities: DraftSelection[];
   bans: DraftSelection[];
   picks: DraftSelection[];
@@ -114,6 +118,8 @@ const EMPTY_DRAFT: DraftState = {
   turn_started_at: null,
   ready_user_ids: [],
   first_turn_user_id: null,
+  immunity_limits: null,
+  ordinary_immunities: [],
   immunities: [],
   bans: [],
   picks: [],
@@ -175,7 +181,7 @@ function getLocalizedElement(element: string | null) {
   return ELEMENT_LABELS[element] ?? element;
 }
 
-function normalizeDraftState(raw: unknown, immunityLimit: number, banLimit: number, pickLimit: number): DraftState {
+function normalizeDraftState(raw: unknown, mode: DraftMode, banLimit: number, pickLimit: number): DraftState {
   if (!raw || typeof raw !== "object") {
     return EMPTY_DRAFT;
   }
@@ -185,10 +191,18 @@ function normalizeDraftState(raw: unknown, immunityLimit: number, banLimit: numb
     turn_started_at?: unknown;
     ready_user_ids?: unknown;
     first_turn_user_id?: unknown;
+    immunity_limits?: { ordinary?: unknown; absolute?: unknown } | null;
+    ordinary_immunities?: unknown;
     immunities?: unknown;
     bans?: unknown;
     picks?: unknown;
   };
+  const { ordinary, absolute } = objectValue.immunity_limits ?? {};
+  const immunityLimits = mode === "dual_roster" &&
+    (ordinary === 1 || ordinary === 2 || ordinary === 3) && (absolute === 1 || absolute === 2)
+    ? { ordinary, absolute }
+    : null;
+  const rawOrdinaryImmunities = Array.isArray(objectValue.ordinary_immunities) ? objectValue.ordinary_immunities : [];
   const rawImmunities = Array.isArray(objectValue.immunities) ? objectValue.immunities : [];
   const rawBans = Array.isArray(objectValue.bans) ? objectValue.bans : [];
   const rawPicks = Array.isArray(objectValue.picks) ? objectValue.picks : [];
@@ -202,7 +216,10 @@ function normalizeDraftState(raw: unknown, immunityLimit: number, banLimit: numb
 
   const immunities = rawImmunities
     .filter((item): item is DraftSelection => typeof item === "object" && item !== null)
-    .slice(0, immunityLimit);
+    .slice(0, mode === "dual_roster" ? (immunityLimits?.absolute ?? 1) * 2 : 0);
+  const ordinaryImmunities = rawOrdinaryImmunities
+    .filter((item): item is DraftSelection => typeof item === "object" && item !== null)
+    .slice(0, (immunityLimits?.ordinary ?? 0) * 2);
   const bans = rawBans
     .filter((item): item is DraftSelection => typeof item === "object" && item !== null)
     .slice(0, banLimit);
@@ -215,6 +232,8 @@ function normalizeDraftState(raw: unknown, immunityLimit: number, banLimit: numb
     turn_started_at: turnStartedAt,
     ready_user_ids: readyUserIds,
     first_turn_user_id: firstTurnUserId,
+    immunity_limits: immunityLimits,
+    ordinary_immunities: ordinaryImmunities,
     immunities,
     bans,
     picks,
@@ -294,7 +313,6 @@ export default function RoomPage() {
   const [loading, setLoading] = useState(true);
   const [savingDraft, setSavingDraft] = useState(false);
   const [message, setMessage] = useState("");
-  const [draft, setDraft] = useState<DraftState>(EMPTY_DRAFT);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
   const autoTurnLockRef = useRef<string>("");
   const draftWriteInFlightRef = useRef(false);
@@ -352,10 +370,16 @@ export default function RoomPage() {
   };
 
   const draftMode: DraftMode = room?.draft_mode === "dual_roster" ? "dual_roster" : "single_roster";
-  const immunityCount = draftMode === "dual_roster" ? 2 : 0;
   const banPerPlayer = Math.max(1, room?.ban_count ?? 2);
   const banLimit = draftMode === "dual_roster" ? banPerPlayer * 2 : banPerPlayer;
   const pickLimit = draftMode === "dual_roster" ? 16 : 8;
+  const draft = useMemo(
+    () => normalizeDraftState(room?.draft_state, draftMode, banLimit, pickLimit),
+    [room?.draft_state, draftMode, banLimit, pickLimit]
+  );
+  // Rooms created before configurable limits had one absolute immunity per player.
+  const absoluteImmunityCount = draft.immunity_limits?.absolute ?? 1;
+  const ordinaryImmunityCount = draft.immunity_limits?.ordinary ?? 0;
 
   const sortedPlayers = useMemo(() => {
     if (!room) return players;
@@ -432,8 +456,10 @@ export default function RoomPage() {
     : "observer";
 
   const phase: DraftPhase =
-    draftMode === "dual_roster" && draft.immunities.length < immunityCount
-      ? "immunity"
+    draftMode === "dual_roster" && draft.immunities.length < absoluteImmunityCount * 2
+      ? "absolute_immunity"
+      : draftMode === "dual_roster" && draft.ordinary_immunities.length < ordinaryImmunityCount * 2
+      ? "ordinary_immunity"
       : draft.bans.length < banLimit
       ? "ban"
       : draft.picks.length < pickLimit
@@ -453,10 +479,11 @@ export default function RoomPage() {
   const turnRole: TurnRole | null = useMemo(() => {
     if (phase === "done" || !hostPlayer || !hasGuest) return null;
 
-    if (phase === "immunity") {
-      return draft.immunities.some((item) => item.actor_user_id === firstTurnUserId)
-        ? oppositeTurnRole
-        : firstTurnRole;
+    if (phase === "absolute_immunity" || phase === "ordinary_immunity") {
+      const selections = phase === "absolute_immunity" ? draft.immunities : draft.ordinary_immunities;
+      const hostSelections = selections.filter((item) => item.actor_user_id === hostPlayer.user_id).length;
+      const firstPlayerSelections = firstTurnRole === "host" ? hostSelections : selections.length - hostSelections;
+      return firstPlayerSelections * 2 <= selections.length ? firstTurnRole : oppositeTurnRole;
     }
 
     if (phase === "ban") {
@@ -473,38 +500,44 @@ export default function RoomPage() {
     hasGuest,
     hostPlayer,
     draft.immunities,
+    draft.ordinary_immunities,
     draft.bans.length,
     draft.picks.length,
     draftMode,
     dualPickTurnState,
     singlePickTurnState,
-    firstTurnUserId,
     firstTurnRole,
     oppositeTurnRole,
   ]);
 
-  const immunitySlugs = useMemo(
+  const absoluteImmunitySlugs = useMemo(
     () => new Set(draft.immunities.map((item) => item.character_slug)),
     [draft.immunities]
   );
+  const ordinaryImmunityOwners = useMemo(
+    () => new Map(draft.ordinary_immunities.map((item) => [item.character_slug, item.actor_user_id])),
+    [draft.ordinary_immunities]
+  );
   const getCharacterSelectionError = useCallback((slug: string, actorUserId: string) => {
-    const hasImmunity = immunitySlugs.has(slug);
-    if (hasImmunity) {
-      if (phase === "immunity") return "Цей персонаж уже має абсолютний імун.";
-      if (phase === "ban") return "Персонажа з абсолютним імуном не можна банити.";
+    const hasAbsoluteImmunity = absoluteImmunitySlugs.has(slug);
+    const ordinaryImmunityOwner = ordinaryImmunityOwners.get(slug);
+    if (hasAbsoluteImmunity || ordinaryImmunityOwner) {
+      if (phase === "absolute_immunity" || phase === "ordinary_immunity") {
+        return "Цей персонаж уже має імун.";
+      }
+      if (phase === "ban") return "Персонажа з імуном не можна банити.";
+      if (phase === "pick" && ordinaryImmunityOwner && ordinaryImmunityOwner !== actorUserId) {
+        return "Цього персонажа може пікнути лише гравець, який обрав його у звичайний імун.";
+      }
     }
 
-    const canSharePick = phase === "pick" && hasImmunity;
+    const canSharePick = phase === "pick" && hasAbsoluteImmunity;
     const wasPicked = draft.picks.some(
       (item) => item.character_slug === slug && (!canSharePick || item.actor_user_id === actorUserId)
     );
     const wasBanned = draft.bans.some((item) => item.character_slug === slug);
     return wasPicked || wasBanned ? "Цей персонаж уже забанений або запікнутий." : null;
-  }, [immunitySlugs, phase, draft.picks, draft.bans]);
-  const indexedImmunities = useMemo<IndexedDraftSelection[]>(
-    () => draft.immunities.map((selection, index) => ({ selection, index })),
-    [draft.immunities]
-  );
+  }, [absoluteImmunitySlugs, ordinaryImmunityOwners, phase, draft.picks, draft.bans]);
   const indexedBans = useMemo<IndexedDraftSelection[]>(
     () => draft.bans.map((selection, index) => ({ selection, index })),
     [draft.bans]
@@ -600,10 +633,6 @@ export default function RoomPage() {
       return actor.user_id === hostPlayer?.user_id ? guestPlayer?.user_id ?? null : hostPlayer?.user_id ?? null;
     }
 
-    if (phase === "immunity") {
-      return actor.user_id;
-    }
-
     return actor.user_id;
   }, [draftMode, selectedSingleRosterUserId, turnRole, hostPlayer, guestPlayer, hasGuest, phase]);
 
@@ -613,7 +642,8 @@ export default function RoomPage() {
   );
 
   const isTargetSelectionLocked = draft.bans.length > 0 || draft.picks.length > 0;
-  const isDualDraftStarted = draft.immunities.length > 0 || draft.bans.length > 0 || draft.picks.length > 0;
+  const isDualDraftStarted =
+    draft.immunities.length > 0 || draft.ordinary_immunities.length > 0 || draft.bans.length > 0 || draft.picks.length > 0;
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -626,7 +656,7 @@ export default function RoomPage() {
   }, []);
 
   const persistDraft = async (nextDraft: DraftState, options?: { resetTurnTimer?: boolean }) => {
-    if (!roomCode) return false;
+    if (!roomCode || !room) return false;
     if (draftWriteInFlightRef.current) return false;
 
     draftWriteInFlightRef.current = true;
@@ -641,7 +671,7 @@ export default function RoomPage() {
 
     const { data, error } = await supabase.rpc("update_room_draft_state_if_current", {
       room_code: roomCode,
-      expected_draft_state: draft,
+      expected_draft_state: room.draft_state,
       next_draft_state: payload,
     });
 
@@ -655,20 +685,13 @@ export default function RoomPage() {
 
     const updatedRoom = (Array.isArray(data) ? data[0] : data) as Room | null;
 
-    if (!updatedRoom) {
+    if (!updatedRoom?.code) {
       setMessage("Стан драфту вже змінився. Оновлюю кімнату, спробуй ще раз.");
       void syncDraftFromServer();
       return false;
     }
 
-    const updatedDraftMode: DraftMode = updatedRoom.draft_mode === "dual_roster" ? "dual_roster" : "single_roster";
-    const updatedPickLimit = updatedDraftMode === "dual_roster" ? 16 : 8;
-    const updatedImmunityCount = updatedDraftMode === "dual_roster" ? 2 : 0;
-    const updatedBanPerPlayer = Math.max(1, updatedRoom.ban_count ?? 2);
-    const updatedBanLimit = updatedDraftMode === "dual_roster" ? updatedBanPerPlayer * 2 : updatedBanPerPlayer;
-
     setRoom(updatedRoom);
-    setDraft(normalizeDraftState(updatedRoom.draft_state, updatedImmunityCount, updatedBanLimit, updatedPickLimit));
     return true;
   };
 
@@ -772,7 +795,7 @@ export default function RoomPage() {
     if (sourcePlayer.user_id !== activeSourceUserId) {
       if (draftMode === "single_roster") {
         setMessage("Зараз можна обирати тільки з вибраного ростеру.");
-      } else if (phase === "immunity") {
+      } else if (phase === "absolute_immunity" || phase === "ordinary_immunity") {
         setMessage("Імунітет обирається лише зі свого ростеру.");
       } else if (phase === "ban") {
         setMessage("У режимі «Два ростери» банимо тільки персонажів суперника.");
@@ -799,8 +822,10 @@ export default function RoomPage() {
     };
 
     const nextDraft: DraftState =
-      phase === "immunity"
-        ? { ...draft, immunities: [...draft.immunities, selection].slice(0, immunityCount) }
+      phase === "absolute_immunity"
+        ? { ...draft, immunities: [...draft.immunities, selection] }
+        : phase === "ordinary_immunity"
+        ? { ...draft, ordinary_immunities: [...draft.ordinary_immunities, selection] }
         : phase === "ban"
         ? { ...draft, bans: [...draft.bans, selection].slice(0, banLimit) }
         : { ...draft, picks: [...draft.picks, selection].slice(0, pickLimit) };
@@ -808,20 +833,21 @@ export default function RoomPage() {
     await persistDraft(nextDraft);
   };
 
-  const removeSelectionAt = async (type: "immunity" | "ban" | "pick", index: number) => {
+  const removeSelectionAt = async (type: SelectionType, index: number) => {
     if (!isHost) {
       setMessage("Скасувати вибір може лише хост.");
       return;
     }
 
-    const nextDraft: DraftState =
-      type === "immunity"
-        ? { ...draft, immunities: draft.immunities.filter((_, itemIndex) => itemIndex !== index) }
-        : type === "ban"
-        ? { ...draft, bans: draft.bans.filter((_, itemIndex) => itemIndex !== index) }
-        : { ...draft, picks: draft.picks.filter((_, itemIndex) => itemIndex !== index) };
+    const selectionKey = {
+      absolute_immunity: "immunities",
+      ordinary_immunity: "ordinary_immunities",
+      ban: "bans",
+      pick: "picks",
+    } as const;
+    const key = selectionKey[type];
 
-    await persistDraft(nextDraft);
+    await persistDraft({ ...draft, [key]: draft[key].filter((_, itemIndex) => itemIndex !== index) });
   };
 
   const resetDraftSelections = async () => {
@@ -830,18 +856,19 @@ export default function RoomPage() {
       return;
     }
 
-    await persistDraft(
+    const saved = await persistDraft(
       {
         ...draft,
         first_turn_user_id: draft.first_turn_user_id ?? firstTurnUserId,
         ready_user_ids: [],
+        ordinary_immunities: [],
         immunities: [],
         bans: [],
         picks: [],
       },
       { resetTurnTimer: true }
     );
-    setMessage("Імуни/бани/піки скинуто.");
+    if (saved) setMessage("Імуни/бани/піки скинуто.");
   };
 
   const loadRoom = async ({ joinIfAvailable = false }: { joinIfAvailable?: boolean } = {}) => {
@@ -887,13 +914,7 @@ export default function RoomPage() {
       return;
     }
 
-    const loadedDraftMode: DraftMode = roomData.draft_mode === "dual_roster" ? "dual_roster" : "single_roster";
-    const loadedPickLimit = loadedDraftMode === "dual_roster" ? 16 : 8;
-    const loadedImmunityCount = loadedDraftMode === "dual_roster" ? 2 : 0;
     setRoom(roomData);
-    const loadedBanPerPlayer = Math.max(1, roomData.ban_count ?? 2);
-    const loadedBanLimit = loadedDraftMode === "dual_roster" ? loadedBanPerPlayer * 2 : loadedBanPerPlayer;
-    setDraft(normalizeDraftState(roomData.draft_state, loadedImmunityCount, loadedBanLimit, loadedPickLimit));
 
     const { data: roomPlayers, error: playersError } = await supabase
       .from("room_players")
@@ -1035,17 +1056,12 @@ export default function RoomPage() {
         ...prev,
         status: data.status ?? prev.status,
         draft_mode: (data.draft_mode as DraftMode | null) ?? prev.draft_mode,
+        ban_count: data.ban_count ?? prev.ban_count,
         immunity_count: data.immunity_count ?? prev.immunity_count,
         draft_state: data.draft_state ?? prev.draft_state,
       };
     });
 
-    const syncedDraftMode: DraftMode = data.draft_mode === "dual_roster" ? "dual_roster" : "single_roster";
-    const syncedPickLimit = syncedDraftMode === "dual_roster" ? 16 : 8;
-    const syncedImmunityCount = syncedDraftMode === "dual_roster" ? 2 : 0;
-    const syncedBanPerPlayer = Math.max(1, data.ban_count ?? 2);
-    const syncedBanLimit = syncedDraftMode === "dual_roster" ? syncedBanPerPlayer * 2 : syncedBanPerPlayer;
-    setDraft(normalizeDraftState(data.draft_state, syncedImmunityCount, syncedBanLimit, syncedPickLimit));
   };
 
   useEffect(() => {
@@ -1080,20 +1096,17 @@ export default function RoomPage() {
         (payload) => {
           const row = payload.new as Partial<Room>;
 
-            setRoom((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                draft_state: row.draft_state ?? prev.draft_state,
-                draft_mode: (row.draft_mode as DraftMode | null | undefined) ?? prev.draft_mode,
-                immunity_count: row.immunity_count ?? prev.immunity_count,
-                status: row.status ?? prev.status,
-              };
-            });
-
-            if (row.draft_state !== undefined) {
-              setDraft(normalizeDraftState(row.draft_state, immunityCount, banLimit, pickLimit));
-            }
+          setRoom((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              draft_state: row.draft_state ?? prev.draft_state,
+              draft_mode: row.draft_mode ?? prev.draft_mode,
+              ban_count: row.ban_count ?? prev.ban_count,
+              immunity_count: row.immunity_count ?? prev.immunity_count,
+              status: row.status ?? prev.status,
+            };
+          });
         }
       )
       .on(
@@ -1108,7 +1121,7 @@ export default function RoomPage() {
     };
     // Membership refresh compares IDs through refs; the subscription follows the room.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomCode, immunityCount, banLimit, pickLimit]);
+  }, [roomCode]);
 
   const leaveRoom = async () => {
     if (!userId || !roomCode) return;
@@ -1137,7 +1150,8 @@ export default function RoomPage() {
     const actorName =
       turnRole === "host" ? getDisplayName(hostPlayer) || "Гравець 1" : getDisplayName(guestPlayer) || "Гравець 2";
 
-    if (phase === "immunity") return `${actorName} обирає абсолютний імун`;
+    if (phase === "absolute_immunity") return `${actorName} обирає абсолютний імун`;
+    if (phase === "ordinary_immunity") return `${actorName} обирає звичайний імун`;
 
     const remainingPicksThisTurn =
       draftMode === "dual_roster" ? dualPickStepRemaining : draftMode === "single_roster" ? singlePickStepRemaining : 0;
@@ -1159,7 +1173,7 @@ export default function RoomPage() {
   const turnSecondsForCurrentPhase = useMemo(() => {
     const configured = room?.turn_timer_seconds ?? 0;
     if (!hasGuest || !configured || configured <= 0 || phase === "done" || waitingForReady) return 0;
-    if (phase === "immunity" || phase === "ban") return 120;
+    if (phase !== "pick") return 120;
     return Math.min(Math.max(configured, 120), 240);
   }, [hasGuest, room?.turn_timer_seconds, phase, waitingForReady]);
 
@@ -1188,8 +1202,8 @@ export default function RoomPage() {
 
   const currentTurnKey = useMemo(
     () =>
-      `${phase}:${draft.first_turn_user_id ?? "none"}:${draft.immunities.length}:${draft.bans.length}:${draft.picks.length}:${turnRole ?? "none"}:${draft.turn_started_at ?? "none"}`,
-    [phase, draft.first_turn_user_id, draft.immunities.length, draft.bans.length, draft.picks.length, turnRole, draft.turn_started_at]
+      `${phase}:${draft.first_turn_user_id ?? "none"}:${draft.immunities.length}:${draft.ordinary_immunities.length}:${draft.bans.length}:${draft.picks.length}:${turnRole ?? "none"}:${draft.turn_started_at ?? "none"}`,
+    [phase, draft.first_turn_user_id, draft.immunities.length, draft.ordinary_immunities.length, draft.bans.length, draft.picks.length, turnRole, draft.turn_started_at]
   );
 
   useEffect(() => {
@@ -1420,11 +1434,11 @@ export default function RoomPage() {
   const renderSlot = (
     selection: DraftSelection | undefined,
     fallbackLabel: string,
-    type: "immunity" | "ban" | "pick",
+    type: SelectionType,
     index: number,
     compact = false,
     pickOrderNumber?: number,
-    isImmunePick = false,
+    isAbsoluteImmunePick = false,
     highlightActive = false
   ) => {
     const slotSizeClass = compact ? "h-[84px] w-[74px] sm:h-[102px] sm:w-[96px]" : "h-[104px] w-[82px] sm:h-[124px] sm:w-[122px]";
@@ -1435,7 +1449,7 @@ export default function RoomPage() {
 
     if (!selection) {
       const emptySlotTone =
-        type === "immunity"
+        type === "absolute_immunity"
           ? highlightActive
             ? "border-yellow-200/90 bg-yellow-400/25 text-yellow-50 ring-1 ring-yellow-200/60"
             : "border-dashed border-yellow-300/40 bg-yellow-400/10 text-yellow-100"
@@ -1464,7 +1478,7 @@ export default function RoomPage() {
             ? "border-emerald-200/90 bg-emerald-400/22 text-emerald-50 shadow-[0_0_0_1px_rgba(110,231,183,0.6),0_0_24px_rgba(16,185,129,0.26)] hover:bg-emerald-400/30"
           : type === "ban"
             ? "border-red-200/45 bg-red-500/20 text-red-50 hover:bg-red-500/30"
-            : type === "immunity" || isImmunePick
+            : type === "absolute_immunity" || isAbsoluteImmunePick
             ? "border-yellow-200/75 bg-yellow-400/25 text-yellow-50 hover:bg-yellow-400/40"
             : "border-cyan-200/45 bg-cyan-500/22 text-cyan-50 hover:bg-cyan-500/32"
         }`}
@@ -1599,46 +1613,56 @@ export default function RoomPage() {
     );
   };
 
-  const renderAbsoluteImmunities = () => (
-    <section
-      aria-labelledby="absolute-immunities-heading"
-      className="mb-3 rounded-xl border border-yellow-300/40 bg-yellow-400/10 p-3 sm:p-4"
-    >
-      <h2 id="absolute-immunities-heading" className="text-sm font-semibold text-yellow-100">
-        Абсолютні імуни
-      </h2>
-      <p className="mt-1 text-xs text-yellow-100/75">
-        Спочатку кожен обирає одного персонажа зі свого ростеру. Імуни доступні для піку обом гравцям і захищені від бану.
-      </p>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        {([
-          { role: "host", player: hostPlayer, fallbackName: "Гравець 1" },
-          { role: "guest", player: guestPlayer, fallbackName: "Гравець 2" },
-        ] as const).map(({ role, player, fallbackName }) => {
-          const slots = indexedImmunities.filter((item) => item.selection.actor_user_id === player?.user_id);
-          const isActive = phase === "immunity" && !waitingForReady && turnRole === role;
+  const renderImmunities = (type: ImmunityPhase) => {
+    const isAbsolute = type === "absolute_immunity";
+    const selections = isAbsolute ? draft.immunities : draft.ordinary_immunities;
+    const limit = isAbsolute ? absoluteImmunityCount : ordinaryImmunityCount;
 
-          return (
-            <div key={role} className="min-w-0 rounded-lg bg-black/20 px-2 py-2.5 text-center">
-              <p className="mb-2 break-words text-xs font-medium text-yellow-100">
-                {getDisplayName(player) || fallbackName}
-              </p>
-              <div className="flex flex-wrap justify-center gap-1">
-                {Array.from({ length: Math.max(1, slots.length) }, (_, slotIndex) => {
-                  const item = slots[slotIndex];
-                  return (
-                    <div key={slotIndex}>
-                      {renderSlot(item?.selection, "Ще не обрано", "immunity", item?.index ?? -1, true, undefined, false, isActive && !item)}
-                    </div>
-                  );
-                })}
+    return (
+      <section
+        aria-labelledby={`${type}-heading`}
+        className={`mb-3 rounded-xl border p-3 sm:p-4 ${isAbsolute ? "border-yellow-300/40 bg-yellow-400/10" : "border-white/10 bg-white/5"}`}
+      >
+        <h2 id={`${type}-heading`} className={`text-sm font-semibold ${isAbsolute ? "text-yellow-100" : "text-white/90"}`}>
+          {isAbsolute ? "Абсолютні імуни" : "Звичайні імуни"}
+        </h2>
+        <p className={`mt-1 text-xs ${isAbsolute ? "text-yellow-100/75" : "text-white/65"}`}>
+          {isAbsolute
+            ? "Можуть пікнути обидва гравці. Захищені від бану."
+            : "Може пікнути гравець, який обрав імун. Захищені від бану."}
+        </p>
+        <div className={`mt-3 grid gap-2 ${limit > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2"}`}>
+          {([
+            { role: "host", player: hostPlayer, fallbackName: "Гравець 1" },
+            { role: "guest", player: guestPlayer, fallbackName: "Гравець 2" },
+          ] as const).map(({ role, player, fallbackName }) => {
+            const slots = selections
+              .map((selection, index) => ({ selection, index }))
+              .filter(({ selection }) => (selection.actor_user_id === hostPlayer?.user_id) === (role === "host"));
+            const isActive = phase === type && !waitingForReady && turnRole === role;
+
+            return (
+              <div key={role} className="min-w-0 rounded-lg bg-black/20 px-2 py-2.5 text-center">
+                <p className={`mb-2 break-words text-xs font-medium ${isAbsolute ? "text-yellow-100" : "text-white/85"}`}>
+                  {getDisplayName(player) || fallbackName}
+                </p>
+                <div className="flex flex-wrap justify-center gap-1">
+                  {Array.from({ length: Math.max(limit, slots.length) }, (_, slotIndex) => {
+                    const item = slots[slotIndex];
+                    return (
+                      <div key={slotIndex}>
+                        {renderSlot(item?.selection, "Ще не обрано", type, item?.index ?? -1, true, undefined, false, isActive && slotIndex === slots.length)}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
 
   const renderDualSelectionQuarter = (
     title: string,
@@ -1679,7 +1703,7 @@ export default function RoomPage() {
             {Array.from({ length: pickSlotCount }, (_, slotIndex) => {
               const item = pickSlots[slotIndex];
               const pickOrderNumber = pickOrderNumbers[slotIndex];
-              const isImmunePick = !!item && immunitySlugs.has(item.selection.character_slug);
+              const isAbsoluteImmunePick = !!item && absoluteImmunitySlugs.has(item.selection.character_slug);
               return (
                 <div key={`${keyPrefix}-pick-${slotIndex}`}>
                   {renderSlot(
@@ -1689,7 +1713,7 @@ export default function RoomPage() {
                     item?.index ?? -1,
                     true,
                     pickOrderNumber,
-                    isImmunePick,
+                    isAbsoluteImmunePick,
                     slotIndex >= activePickStart && slotIndex < activePickEnd
                   )}
                 </div>
@@ -1873,7 +1897,8 @@ export default function RoomPage() {
             >
               {draftMode === "dual_roster" ? (
                 <div className="relative p-1 md:p-2">
-                  {renderAbsoluteImmunities()}
+                  {renderImmunities("absolute_immunity")}
+                  {ordinaryImmunityCount > 0 && renderImmunities("ordinary_immunity")}
                   <div className="relative grid gap-2 lg:grid-cols-2">
                     <div id="draft-selections-panel" role="tabpanel" aria-labelledby="draft-selections-tab" className={mobileDraftView === "selections" ? "contents" : "hidden xl:contents"}>
                     {renderDualSelectionQuarter(
