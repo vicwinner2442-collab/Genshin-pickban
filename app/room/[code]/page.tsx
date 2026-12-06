@@ -15,6 +15,8 @@ type TurnRole = "host" | "guest";
 type ImmunityPhase = "absolute_immunity" | "ordinary_immunity";
 type DraftPhase = ImmunityPhase | "ban" | "pick" | "done";
 type SelectionType = Exclude<DraftPhase, "done">;
+type BanStage = "opening" | "mid_draft";
+const MID_DRAFT_BAN_AFTER_PICK = 8;
 // Each set of eight uses 1–2–2–2–1; the second set starts with the other player.
 const DUAL_ROSTER_PICK_STEP_COUNTS = [1, 2, 2, 2, 1, 1, 2, 2, 2, 1] as const;
 const SINGLE_ROSTER_PICK_TURNS: TurnRole[] = ["guest", "host", "host", "guest", "guest", "host", "host", "guest"];
@@ -94,6 +96,7 @@ type DraftSelection = {
   constellation: number;
   level: number;
   image_path: string | null;
+  ban_stage?: BanStage;
 };
 
 type DraftState = {
@@ -220,9 +223,19 @@ function normalizeDraftState(raw: unknown, mode: DraftMode, banLimit: number, pi
   const ordinaryImmunities = rawOrdinaryImmunities
     .filter((item): item is DraftSelection => typeof item === "object" && item !== null)
     .slice(0, (immunityLimits?.ordinary ?? 0) * 2);
+  const openingBansPerPlayer = banLimit / 2 - 1;
+  const banCountsByActor = new Map<string, number>();
   const bans = rawBans
     .filter((item): item is DraftSelection => typeof item === "object" && item !== null)
-    .slice(0, banLimit);
+    .slice(0, banLimit)
+    .map((item): DraftSelection => {
+      if (mode !== "dual_roster") return item;
+      // Older rooms saved all bans in a single opening round.
+      const priorBans = banCountsByActor.get(item.actor_user_id) ?? 0;
+      const stage = item.ban_stage ?? (priorBans < openingBansPerPlayer ? "opening" : "mid_draft");
+      if (stage === "opening") banCountsByActor.set(item.actor_user_id, priorBans + 1);
+      return item.ban_stage ? item : { ...item, ban_stage: stage };
+    });
   const picks = rawPicks
     .filter((item): item is DraftSelection => typeof item === "object" && item !== null)
     .slice(0, pickLimit);
@@ -372,6 +385,7 @@ export default function RoomPage() {
   const draftMode: DraftMode = room?.draft_mode === "dual_roster" ? "dual_roster" : "single_roster";
   const banPerPlayer = Math.max(1, room?.ban_count ?? 2);
   const banLimit = draftMode === "dual_roster" ? banPerPlayer * 2 : banPerPlayer;
+  const openingBanLimit = draftMode === "dual_roster" ? banLimit - 2 : banLimit;
   const pickLimit = draftMode === "dual_roster" ? 16 : 8;
   const draft = useMemo(
     () => normalizeDraftState(room?.draft_state, draftMode, banLimit, pickLimit),
@@ -455,12 +469,21 @@ export default function RoomPage() {
     ? "guest"
     : "observer";
 
+  const openingBans = useMemo(() => draft.bans.filter((item) => item.ban_stage !== "mid_draft"), [draft.bans]);
+  const midDraftBans = useMemo(() => draft.bans.filter((item) => item.ban_stage === "mid_draft"), [draft.bans]);
+  const banStage: BanStage | null =
+    openingBans.length < openingBanLimit
+      ? "opening"
+      : draftMode === "dual_roster" && draft.picks.length >= MID_DRAFT_BAN_AFTER_PICK && midDraftBans.length < 2
+      ? "mid_draft"
+      : null;
+
   const phase: DraftPhase =
     draftMode === "dual_roster" && draft.immunities.length < absoluteImmunityCount * 2
       ? "absolute_immunity"
       : draftMode === "dual_roster" && draft.ordinary_immunities.length < ordinaryImmunityCount * 2
       ? "ordinary_immunity"
-      : draft.bans.length < banLimit
+      : banStage
       ? "ban"
       : draft.picks.length < pickLimit
       ? "pick"
@@ -487,7 +510,16 @@ export default function RoomPage() {
     }
 
     if (phase === "ban") {
-      return draft.bans.length % 2 === 0 ? firstTurnRole : oppositeTurnRole;
+      if (draftMode === "single_roster") {
+        return openingBans.length % 2 === 0 ? firstTurnRole : oppositeTurnRole;
+      }
+      if (banStage === "mid_draft") {
+        return midDraftBans.some((item) => item.actor_user_id !== hostPlayer.user_id) ? "host" : "guest";
+      }
+      const firstPlayerBans = openingBans.filter(
+        (item) => (item.actor_user_id === hostPlayer.user_id) === (firstTurnRole === "host")
+      ).length;
+      return firstPlayerBans * 2 <= openingBans.length ? firstTurnRole : oppositeTurnRole;
     }
 
     if (draftMode === "dual_roster") {
@@ -501,7 +533,9 @@ export default function RoomPage() {
     hostPlayer,
     draft.immunities,
     draft.ordinary_immunities,
-    draft.bans.length,
+    openingBans,
+    midDraftBans,
+    banStage,
     draft.picks.length,
     draftMode,
     dualPickTurnState,
@@ -827,7 +861,10 @@ export default function RoomPage() {
         : phase === "ordinary_immunity"
         ? { ...draft, ordinary_immunities: [...draft.ordinary_immunities, selection] }
         : phase === "ban"
-        ? { ...draft, bans: [...draft.bans, selection].slice(0, banLimit) }
+        ? {
+            ...draft,
+            bans: [...draft.bans, draftMode === "dual_roster" && banStage ? { ...selection, ban_stage: banStage } : selection],
+          }
         : { ...draft, picks: [...draft.picks, selection].slice(0, pickLimit) };
 
     await persistDraft(nextDraft);
@@ -1152,6 +1189,7 @@ export default function RoomPage() {
 
     if (phase === "absolute_immunity") return `${actorName} обирає абсолютний імун`;
     if (phase === "ordinary_immunity") return `${actorName} обирає звичайний імун`;
+    if (phase === "ban" && banStage === "mid_draft") return `${actorName} банить після піку №${MID_DRAFT_BAN_AFTER_PICK}`;
 
     const remainingPicksThisTurn =
       draftMode === "dual_roster" ? dualPickStepRemaining : draftMode === "single_roster" ? singlePickStepRemaining : 0;
@@ -1162,6 +1200,7 @@ export default function RoomPage() {
     hasGuest,
     waitingForReady,
     phase,
+    banStage,
     turnRole,
     hostPlayer,
     guestPlayer,
@@ -1639,7 +1678,6 @@ export default function RoomPage() {
   const renderDualSelectionQuarter = (
     title: string,
     banSlots: IndexedDraftSelection[],
-    banSlotCount: number,
     pickSlots: IndexedDraftSelection[],
     pickSlotCount: number,
     pickOrderNumbers: number[],
@@ -1651,9 +1689,38 @@ export default function RoomPage() {
       !waitingForReady &&
       turnRole &&
       ((turnRole === "host" && keyPrefix === "guest") || (turnRole === "guest" && keyPrefix === "host"));
-    const activeBanSlotIndex = isBanTargetQuarter ? banSlots.length : -1;
+    const openingBanSlots = banSlots.filter(({ selection }) => selection.ban_stage !== "mid_draft");
+    const midDraftBanSlot = banSlots.find(({ selection }) => selection.ban_stage === "mid_draft");
+    const activeBanSlotIndex = isBanTargetQuarter && banStage === "opening" ? openingBanSlots.length : -1;
     const activePickStart = phase === "pick" && !waitingForReady && isActorQuarter && nextLocalPickIndex !== null ? nextLocalPickIndex : -1;
     const activePickEnd = activePickStart >= 0 ? activePickStart + Math.max(dualPickStepRemaining, 1) : -1;
+    const firstHalfSlotCount = pickOrderNumbers.filter((number) => number <= MID_DRAFT_BAN_AFTER_PICK).length;
+
+    const renderPickSlots = (start: number, end: number) => (
+      <div className="mt-1 overflow-x-auto">
+        <div className="mx-auto grid w-max grid-cols-2 gap-1 sm:grid-cols-4">
+          {Array.from({ length: end - start }, (_, index) => {
+            const slotIndex = start + index;
+            const item = pickSlots[slotIndex];
+            const pickOrderNumber = pickOrderNumbers[slotIndex];
+
+            return (
+              <div key={slotIndex}>
+                {renderSlot(
+                  item?.selection,
+                  pickOrderNumber ? `PICK #${pickOrderNumber}` : `PICK ${slotIndex + 1}`,
+                  "pick",
+                  item?.index ?? -1,
+                  true,
+                  pickOrderNumber,
+                  slotIndex >= activePickStart && slotIndex < activePickEnd
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
 
     return (
       <section aria-labelledby={`draft-${keyPrefix}-heading`} className="min-w-0 rounded-xl border border-white/10 bg-black/25 p-3">
@@ -1663,39 +1730,36 @@ export default function RoomPage() {
           {renderImmunitySlots("absolute_immunity", keyPrefix)}
           {ordinaryImmunityCount > 0 && renderImmunitySlots("ordinary_immunity", keyPrefix)}
         </div>
-        <h3 className="mt-3 text-[11px] uppercase tracking-[0.12em] text-white/55">Бани</h3>
-        <div className="mt-1 flex flex-wrap justify-center gap-1">
-          {Array.from({ length: banSlotCount }, (_, slotIndex) => {
-            const item = banSlots[slotIndex];
-            return (
-              <div key={`${keyPrefix}-ban-${slotIndex}`}>
-                {renderSlot(item?.selection, `BAN ${slotIndex + 1}`, "ban", item?.index ?? -1, true, undefined, slotIndex === activeBanSlotIndex)}
-              </div>
-            );
-          })}
-        </div>
-        <h3 className="mt-3 text-[11px] uppercase tracking-[0.12em] text-white/55">Піки</h3>
-        <div className="mt-1 overflow-x-auto">
-          <div className="mx-auto grid w-max grid-cols-2 gap-1 sm:grid-cols-4">
-            {Array.from({ length: pickSlotCount }, (_, slotIndex) => {
-              const item = pickSlots[slotIndex];
-              const pickOrderNumber = pickOrderNumbers[slotIndex];
-              return (
-                <div key={`${keyPrefix}-pick-${slotIndex}`}>
-                  {renderSlot(
-                    item?.selection,
-                    pickOrderNumber ? `PICK #${pickOrderNumber}` : `PICK ${slotIndex + 1}`,
-                    "pick",
-                    item?.index ?? -1,
-                    true,
-                    pickOrderNumber,
-                    slotIndex >= activePickStart && slotIndex < activePickEnd
-                  )}
-                </div>
-              );
-            })}
+        {banPerPlayer > 1 && (
+          <div className="mt-3">
+            <h3 className="text-[11px] uppercase tracking-[0.12em] text-white/55">Бани</h3>
+            <div className="mt-1 flex flex-wrap justify-center gap-1">
+              {Array.from({ length: banPerPlayer - 1 }, (_, slotIndex) => {
+                const item = openingBanSlots[slotIndex];
+                return (
+                  <div key={slotIndex}>
+                    {renderSlot(item?.selection, `BAN ${slotIndex + 1}`, "ban", item?.index ?? -1, true, undefined, slotIndex === activeBanSlotIndex)}
+                  </div>
+                );
+              })}
+            </div>
           </div>
+        )}
+        <h3 className="mt-3 text-[11px] uppercase tracking-[0.12em] text-white/55">Піки</h3>
+        {renderPickSlots(0, firstHalfSlotCount)}
+        <h3 className="mt-3 text-[11px] uppercase tracking-[0.12em] text-white/55">Бан після піку №{MID_DRAFT_BAN_AFTER_PICK}</h3>
+        <div className="my-1 flex justify-center">
+          {renderSlot(
+            midDraftBanSlot?.selection,
+            `BAN ${banPerPlayer}`,
+            "ban",
+            midDraftBanSlot?.index ?? -1,
+            true,
+            undefined,
+            Boolean(isBanTargetQuarter && banStage === "mid_draft")
+          )}
         </div>
+        {renderPickSlots(firstHalfSlotCount, pickSlotCount)}
       </section>
     );
   };
@@ -1877,7 +1941,6 @@ export default function RoomPage() {
                     {renderDualSelectionQuarter(
                       `${getDisplayName(hostPlayer) || "Гравець 1"}`,
                       hostBanSelections,
-                      banPerPlayer,
                       hostPickSelections,
                       Math.ceil(pickLimit / 2),
                       dualPickOrderNumbers.host,
@@ -1886,7 +1949,6 @@ export default function RoomPage() {
                     {renderDualSelectionQuarter(
                       `${getDisplayName(guestPlayer) || "Гравець 2"}`,
                       guestBanSelections,
-                      banPerPlayer,
                       guestPickSelections,
                       Math.floor(pickLimit / 2),
                       dualPickOrderNumbers.guest,
