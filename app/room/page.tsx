@@ -331,9 +331,9 @@ export default function RoomLobbyPage() {
             </label>
 
             {draftMode === "dual_roster" && (
-              <div className="rounded-xl border border-white/10 bg-white/5 p-3 xl:col-span-1">
-                <span className="text-xs text-white/65">Імунітети</span>
-                <p className="mt-2 rounded-lg border border-white/10 bg-white/10 px-3 py-2 text-white">2</p>
+              <div className="rounded-xl border border-yellow-300/40 bg-yellow-400/10 p-3 xl:col-span-1">
+                <span className="text-xs text-yellow-100">Абсолютні імуни</span>
+                <p className="mt-2 rounded-lg border border-yellow-300/25 bg-yellow-400/10 px-3 py-2 text-yellow-50">1 на гравця</p>
               </div>
             )}
           </div>
